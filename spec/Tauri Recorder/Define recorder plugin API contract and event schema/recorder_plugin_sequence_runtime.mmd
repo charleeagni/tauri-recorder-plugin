@@ -5,7 +5,7 @@ sequenceDiagram
     participant R as Readiness Evaluator
     participant C as Audio Capture Engine
 
-    A->>P: initialize_runtime()
+    A->>P: initialize_recorder_runtime()
     P->>R: evaluate checks
     R-->>P: readiness snapshot
     P-->>A: {contract_version: 0.1.0, state, readiness}

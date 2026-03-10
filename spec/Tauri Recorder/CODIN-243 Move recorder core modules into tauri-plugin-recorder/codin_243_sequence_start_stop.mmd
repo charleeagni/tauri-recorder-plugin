@@ -1,0 +1,25 @@
+sequenceDiagram
+  participant UI as Consumer App
+  participant CMD as Plugin Commands
+  participant RT as Lifecycle Controller
+  participant AW as Artifact Writer
+  participant EV as Event Publisher
+
+  UI->>CMD: initialize_recorder_runtime()
+  CMD->>RT: refresh state/readiness
+  RT->>EV: emit state
+  CMD-->>UI: state + readiness
+
+  UI->>CMD: start_recording()
+  CMD->>RT: validate phase == idle
+  RT->>RT: create session and set recording
+  RT->>EV: emit state(recording)
+  CMD-->>UI: session + state
+
+  UI->>CMD: stop_recording()
+  CMD->>RT: validate phase == recording
+  RT->>AW: finalize recording file
+  AW-->>RT: file metadata
+  RT->>EV: emit complete
+  RT->>EV: emit state(idle)
+  CMD-->>UI: result(path, duration, format)

@@ -25,21 +25,11 @@ export interface EffectiveOutputDestination {
 
 export type Phase = "idle" | "recording" | "error";
 
-export type Mode = "push_to_talk" | "toggle";
-
 export type PermissionState = "unknown" | "granted" | "denied";
 
 export interface RuntimeState {
   phase: Phase;
-  mode: Mode;
-  activeTriggerSource?: TriggerSource | null;
-  hotkeysEnabled: boolean;
-  shortcutReady: boolean;
   micPermission: PermissionState;
-  inputMonitoringPermission: PermissionState;
-  pushToTalkShortcut?: string | null;
-  toggleShortcut?: string | null;
-  recordingFormat: string;
 }
 
 export type AggregateStatus = "ready" | "degraded" | "blocked";
@@ -119,19 +109,17 @@ export interface ConfigDestinationResponse {
 }
 
 // Commands
-export async function initializeRuntime(): Promise<InitializeRuntimeResponse> {
-  return await invoke<InitializeRuntimeResponse>('plugin:recorder|initialize_runtime');
+export async function initializeRecorderRuntime(): Promise<InitializeRuntimeResponse> {
+  return await invoke<InitializeRuntimeResponse>('plugin:recorder|initialize_recorder_runtime');
 }
 
 export async function startRecording(
-  deliveryMode?: DeliveryMode,
-  destinationOverride?: OutputDestination,
-  triggerSource?: TriggerSource
+  outputDir?: string,
+  fileNamePrefix?: string
 ): Promise<StartRecordingResponse> {
   return await invoke<StartRecordingResponse>('plugin:recorder|start_recording', {
-    deliveryMode,
-    destinationOverride,
-    triggerSource,
+    outputDir,
+    fileNamePrefix,
   });
 }
 
@@ -178,8 +166,6 @@ export async function getOutputDestination(): Promise<ConfigDestinationResponse>
 // Events
 export const CHANNELS = {
   STATE: "tauri-audio-plugin://state",
-  INTERIM: "tauri-audio-plugin://interim",
-  CHUNK: "tauri-audio-plugin://chunk",
   ERROR: "tauri-audio-plugin://error",
   COMPLETE: "tauri-audio-plugin://complete"
 } as const;
@@ -190,30 +176,6 @@ export interface StateEvent {
   emittedAtMs: number;
   state: RuntimeState;
   readiness: Readiness;
-}
-
-export interface InterimEvent {
-  contractVersion: string;
-  eventId: string;
-  sessionId: string;
-  triggerSource: TriggerSource;
-  seq: number;
-  emittedAtMs: number;
-  elapsedMs: number;
-  audioLevelRms: number;
-}
-
-export interface ChunkEvent {
-  contractVersion: string;
-  eventId: string;
-  sessionId: string;
-  triggerSource: TriggerSource;
-  seq: number;
-  emittedAtMs: number;
-  encoding: string;
-  sampleRateHz: number;
-  channels: number;
-  dataBase64: string;
 }
 
 export interface ErrorEvent {

@@ -5,24 +5,19 @@ use crate::Result;
 use crate::RecorderExt;
 
 #[command]
-pub(crate) async fn initialize_runtime<R: Runtime>(
+pub(crate) async fn initialize_recorder_runtime<R: Runtime>(
     app: AppHandle<R>,
 ) -> Result<InitializeRuntimeResponse> {
-    app.recorder().initialize_runtime()
+    app.recorder().initialize_recorder_runtime()
 }
 
 #[command]
 pub(crate) async fn start_recording<R: Runtime>(
     app: AppHandle<R>,
-    delivery_mode: Option<DeliveryMode>,
-    destination_override: Option<OutputDestination>,
-    trigger_source: Option<TriggerSource>,
+    output_dir: Option<String>,
+    file_name_prefix: Option<String>,
 ) -> Result<StartRecordingResponse> {
-    app.recorder().start_recording(
-        delivery_mode.unwrap_or_default(),
-        destination_override,
-        trigger_source.unwrap_or_default(),
-    )
+    app.recorder().start_recording(output_dir, file_name_prefix)
 }
 
 #[command]
@@ -36,10 +31,10 @@ pub(crate) async fn stop_recording<R: Runtime>(
 #[command]
 pub(crate) async fn set_hotkey_bindings<R: Runtime>(
     app: AppHandle<R>,
-    push_to_talk_shortcut: Option<String>,
-    toggle_shortcut: Option<String>,
+    bindings: HotkeyBindings,
+    recorder_config: RecorderConfig,
 ) -> Result<SetHotkeyBindingsResponse> {
-    app.recorder().set_hotkey_bindings(push_to_talk_shortcut, toggle_shortcut)
+    app.recorder().set_hotkey_bindings(bindings, recorder_config)
 }
 
 #[command]

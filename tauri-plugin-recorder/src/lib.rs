@@ -11,6 +11,7 @@ mod desktop;
 mod mobile;
 
 mod commands;
+mod audio_capture;
 mod error;
 mod models;
 
@@ -36,7 +37,7 @@ impl<R: Runtime, T: Manager<R>> crate::RecorderExt<R> for T {
 pub fn init<R: Runtime>() -> TauriPlugin<R> {
   Builder::new("recorder")
     .invoke_handler(tauri::generate_handler![
-        commands::initialize_runtime,
+        commands::initialize_recorder_runtime,
         commands::start_recording,
         commands::stop_recording,
         commands::set_hotkey_bindings,

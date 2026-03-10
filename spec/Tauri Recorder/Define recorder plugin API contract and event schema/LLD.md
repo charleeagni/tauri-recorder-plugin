@@ -1,194 +1,213 @@
 # CODIN-242 LLD - Recorder Plugin API Contract and Event Schema
 
+## Module
+Tauri Recorder
+
+## Work Item
+CODIN-242
+
 ## Objective
-Define the concrete recording-only command/event contract for `tauri-plugin-recorder` with versioned payloads and stable error codes, with no assumptions about downstream usage of captured audio.
+Define the concrete `v1` recorder plugin boundary for commands, events, and errors so consumers integrate against a stable and machine-parseable contract.
 
-## Combined Scope Decision
-- This LLD treats the full recording-plugin API surface as one scope:
-  - initialization contract
-  - command and event schemas
-  - trigger source modeling
-  - destination policy and override behavior
-  - delivery modes (`chunks`/`file`/`both`)
-- No separate subtask split is assumed inside CODIN-242.
+## Scope Lock (2026-03-10)
+In scope commands:
+- `initialize_recorder_runtime`
+- `start_recording`
+- `stop_recording`
+- `set_hotkey_bindings`
+- `capture_hotkey`
+- `get_runtime_state`
 
-## Scaffold Requirement
-- Plugin creation must use Tauri CLI scaffold commands, not hand-built base scaffolding:
-  - `cargo tauri plugin new <plugin-name>`
-  - `npx @tauri-apps/cli plugin new <plugin-name>`
+In scope events:
+- `state`
+- `live`
+- `error`
+- `complete`
 
-## Scope
-- Command request/response schema for recorder lifecycle and hotkey control.
-- Event payload schema for `state`, `interim`, `chunk`, `error`, `complete`.
-- Error code registry and compatibility policy.
-- Full readiness check payload contract for plugin-offered functionality.
-- Recording artifact handoff contract for downstream app workflows.
-- Destination configuration contract for persisted audio output.
-- Session delivery mode contract for `chunks`, `file`, `both`.
-- Explicitly excludes transcription output and transcript semantics.
+Out of scope:
+- `interim` event.
+- Runtime internals for audio capture, hotkey listeners, and UI rendering.
+- Consumer migration and alias handling.
 
-## Out of Scope
-- Implementing new runtime behavior outside contract surface.
-- Cross-platform overlay expansion.
-- Consumer app migration wiring and alias handling.
-- Any downstream processing intent (storage post-processing, upload, analytics, etc.).
+## Contract Versioning
+- Every command success payload and every event payload includes `contractVersion`.
+- Initial version is `0.1.0`.
+- Additive optional fields are allowed in minor versions.
+- Field meaning changes, removals, and renames require a major version.
+- Consumers must ignore unknown fields.
 
-## Contract Rules
-- Every response and event includes `contract_version` with initial value `0.1.0`.
-- `contract_version` is the plugin API payload schema version (not the crate/package version).
-- Crate/package versioning is tracked independently in Cargo/npm metadata.
-- Field names use `snake_case`.
-- Unknown fields must be ignored by consumers.
-- Minor versions only add optional fields; majors may remove/rename fields.
+## Command Contract
 
-## Commands
-| Command | Request Fields | Response Fields | Notes |
-| --- | --- | --- | --- |
-| `initialize_runtime` | none | `contract_version`, `state`, `readiness`, `shortcut_error` | Initializes runtime and returns initial snapshot. |
-| `start_recording` | `delivery_mode` (`chunks` \| `file` \| `both`, default `file`), `destination_override` (optional), `trigger_source` (optional; default `manual`) | `contract_version`, `session_id`, `trigger_source`, `state`, `effective_output_destination` | Starts capture and transitions phase to `recording`. |
-| `stop_recording` | `session_id` (optional) | `contract_version`, `result` | Stops capture and returns recording artifact metadata for downstream handling. |
-| `set_hotkey_bindings` | `push_to_talk_shortcut`, `toggle_shortcut` | `contract_version`, `state` | Validates and applies hotkeys with readiness checks. |
-| `capture_hotkey` | `timeout_ms` (optional, default `20000`) | `contract_version`, `shortcut` (`string` or `null`) | Returns `null` on explicit cancel (Escape). |
-| `get_runtime_state` | none | `contract_version`, `state`, `readiness` | Read-only runtime state query. |
-| `set_output_destination` | `policy` (`app_data` \| `custom_path` \| `temp`), `base_dir` (optional), `subdir` (optional), `file_pattern` (optional) | `contract_version`, `output_destination` | Sets runtime destination override for subsequent sessions. |
-| `get_output_destination` | none | `contract_version`, `output_destination` | Returns currently effective runtime destination settings. |
+### initialize_recorder_runtime
+Request:
+- No request payload.
 
-## Plugin Initialization Contract
-- Initialization follows the same plugin bootstrap shape validated in `/Users/karthik/merge_conflicts/voice_plugin` LLDs:
-  - Export `init<R: Runtime>() -> TauriPlugin<R>`.
-  - Build plugin with `Builder::new(<plugin_name>)`.
-  - Register command surface in a single `invoke_handler` list.
-  - In `setup`, initialize desktop/mobile runtime implementation and store it with `app.manage(...)`.
-  - Return `.build()` from `init`.
-- Host app integration contract:
-  - Host app registers plugin during Tauri builder startup via `.plugin(<audio-plugin-crate>::init())`.
-  - Plugin configuration is supplied through `tauri.conf.json` under `plugins.<plugin_name>`.
-  - Destination defaults are loaded from plugin config at setup time and merged with runtime/session overrides per precedence rules.
-- Initialization-time validation:
-  - Validate destination policy shape and normalize defaults.
-  - Initialize runtime state with `phase=idle`, readiness snapshot, and empty active session metadata.
-  - Fail setup with typed initialization error when required plugin config is structurally invalid.
+Success:
+- `status`: `ready` or `not_ready`
+- `readiness`: readiness summary with checks and issues
 
-## Event Channels
-| Event | Channel | Payload |
-| --- | --- | --- |
-| `state` | `tauri-audio-plugin://state` | `contract_version`, `event_id`, `emitted_at_ms`, `state`, `readiness` |
-| `interim` | `tauri-audio-plugin://interim` | `contract_version`, `event_id`, `session_id`, `trigger_source`, `seq`, `emitted_at_ms`, `elapsed_ms`, `audio_level_rms` |
-| `chunk` | `tauri-audio-plugin://chunk` | `contract_version`, `event_id`, `session_id`, `trigger_source`, `seq`, `emitted_at_ms`, `encoding`, `sample_rate_hz`, `channels`, `data_base64` |
-| `error` | `tauri-audio-plugin://error` | `contract_version`, `event_id`, `emitted_at_ms`, `error` |
-| `complete` | `tauri-audio-plugin://complete` | `contract_version`, `event_id`, `session_id`, `trigger_source`, `emitted_at_ms`, `result` |
+Error:
+- Standard error payload.
 
-`chunk.encoding` is fixed to `pcm16le` in `0.1.0`.
+Behavior:
+- Returns current runtime readiness snapshot.
+- Does not start recording.
 
-## Core Payload Schemas
-### Runtime state (`state`)
-- `phase`: `idle` \| `recording` \| `error`
-- `mode`: `push_to_talk` \| `toggle`
-- `active_trigger_source`: `manual` \| `shortcut_push_to_talk` \| `shortcut_toggle` \| `null`
-- `hotkeys_enabled`: boolean
-- `shortcut_ready`: boolean
-- `mic_permission`: `unknown` \| `granted` \| `denied`
-- `input_monitoring_permission`: `unknown` \| `granted` \| `denied`
-- `push_to_talk_shortcut`: string
-- `toggle_shortcut`: string
-- `recording_format`: string enum (`wav` initially)
+### start_recording
+Request:
+- `outputDir`: optional absolute path
+- `fileNamePrefix`: optional prefix string
 
-### Output destination (`output_destination`)
-- `policy`: `app_data` \| `custom_path` \| `temp`
-- `base_dir`: string or `null`
-- `subdir`: string
-- `file_pattern`: string
+Success:
+- `sessionId`: unique active session id
+- `status`: `recording`
+- `startedAt`: ISO timestamp
 
-### Effective output destination (`effective_output_destination`)
-- Same schema as `output_destination`
-- Includes `resolved_base_dir` after policy/base resolution
+Error:
+- Standard error payload.
 
-### Readiness snapshot (`readiness`)
-- `aggregate_status`: `ready` \| `degraded` \| `blocked`
-- `recording_ready`: boolean
-- `shortcut_ready`: boolean
-- `checks`: array of `{ check_id, scope, status, code, guidance }`
-- `issues`: array of `{ code, message, guidance }`
+Behavior:
+- Fails with typed transition error when runtime is not ready.
+- Fails with typed transition error when recording is already active.
 
-### Completion result (`result`)
-- `recording_wav_path`: string
-- `duration_ms`: integer
-- `sample_rate_hz`: integer
-- `channels`: integer
-- `bit_depth`: integer
-- `delivery_mode`: `chunks` \| `file` \| `both`
-- `trigger_source`: `manual` \| `shortcut_push_to_talk` \| `shortcut_toggle`
+### stop_recording
+Request:
+- `sessionId`: required session id for active recording
 
-### Error payload (`error`)
-- `code`: stable machine code (snake_case)
-- `message`: user-readable detail
-- `recoverable`: boolean
-- `details`: optional object with typed context fields
+Success:
+- `status`: `stopped`
+- `path`: final artifact path
+- `durationMs`: final duration in milliseconds
 
-## Fixed Behavioral Decisions (Locked)
-- Chunk encoding: `pcm16le`.
-- Backpressure behavior in `chunks`/`both` mode: fail active recording session.
-- Invalid call order returns explicit lifecycle error codes, not generic errors.
-- Hotkeys are opt-in; if not configured, recording starts/stops only via commands.
-- Destination validation failures return explicit destination/config error codes.
+Error:
+- Standard error payload.
 
-## Error Code Registry (v1)
-### Readiness/configuration
-- `mic_permission_denied`
-- `mic_permission_unknown`
-- `input_monitoring_permission_denied`
-- `input_monitoring_permission_unknown`
-- `shortcut_not_ready`
-- `invalid_watch_dir`
+Behavior:
+- Validates session id match when supplied.
+- Returns deterministic typed error if no active recording exists.
 
-### Lifecycle/transition
-- `invalid_transition`
-- `recording_start_failed`
-- `recording_stop_failed`
-- `recording_not_active`
-- `recording_already_active`
-- `session_id_mismatch`
+### set_hotkey_bindings
+Request:
+- `bindings`: hotkey mapping payload
+- `recorderConfig`: required hotkey execution defaults
+- `recorderConfig.outputDir`: optional absolute path
+- `recorderConfig.fileNamePrefix`: optional prefix
 
-### Shortcut
-- `shortcut_conflict`
-- `invalid_shortcut`
-- `shortcut_modifier_required`
-- `reserved_shortcut`
-- `shortcut_init_failed`
+Success:
+- `status`: `updated`
+- `effectiveBindings`: normalized applied bindings
 
-### Capture/transcription
-- `output_destination_invalid`
-- `wav_write_failed`
-- `recording_finalize_failed`
-- `capture_snapshot_failed`
+Error:
+- Standard error payload.
 
-### Delivery/destination
-- `invalid_delivery_mode`
-- `destination_policy_invalid`
-- `chunk_backpressure_overflow`
-- `destination_not_writable`
-- `destination_create_failed`
+Behavior:
+- Binding update is atomic replace.
+- Stored `recorderConfig` is used by hotkey-triggered recording.
 
-### Startup/configuration
-- `plugin_config_invalid`
-- `hotkey_config_invalid`
+### capture_hotkey
+Request:
+- `timeoutMs`: optional capture timeout
 
-## Compatibility Mapping
-- Not part of plugin contract scope for CODIN-242.
-- Consumer-specific aliasing/migration is handled in downstream Personal work items.
+Success:
+- `status`: `captured` or `cancelled` or `timeout`
+- `binding`: present only when status is `captured`
 
-## Acceptance Checks
-- All command responses and event payloads include `contract_version`.
-- All five event classes have fixed channel names and typed payload fields.
-- Every error path uses registry-backed `code` values.
-- Readiness payload includes full check list and issue list.
-- `stop_recording` and `complete` output recording artifacts only; plugin does not encode downstream intent.
-- Destination can be configured and overridden with deterministic precedence.
-- `start_recording` supports `chunks`, `file`, and `both` delivery modes.
-- Plugin initialization uses explicit `init -> Builder -> invoke_handler -> setup -> manage state -> build` flow.
+Error:
+- Standard error payload.
 
-## Plain-Language Open Items
-- Version change policy: how we announce and phase contract changes.
-- Event order rule: guaranteed order between `state`, `chunk`, and `complete`.
-- Chunk size safety limits: max payload per event to avoid memory spikes.
-- Contract test checklist: concrete tests for all command/event/error paths.
+Behavior:
+- Returns `cancelled` when user explicitly exits capture flow.
+
+### get_runtime_state
+Request:
+- No request payload.
+
+Success:
+- `runtimeState.phase`: `idle`, `recording`, `transcribing`, or `error`
+- `runtimeState.sessionId`: optional active session id
+- `runtimeState.readiness`: readiness snapshot
+- `runtimeState.effectiveBindings`: optional current hotkey bindings
+
+Error:
+- Standard error payload.
+
+Behavior:
+- Read-only reconciliation snapshot for startup and reconnect.
+
+## Event Contract
+
+### Common envelope
+All events share:
+- `eventType`: `state`, `live`, `error`, or `complete`
+- `timestamp`: ISO timestamp
+- `sessionId`: optional session id
+- `payload`: event-specific payload
+
+### state event
+Purpose:
+- Notify recorder phase transitions.
+
+Payload:
+- `phase`: current runtime phase
+- `reason`: optional transition reason
+
+### live event
+Purpose:
+- Stream live transcript text updates.
+
+Payload:
+- `text`: current live text segment
+- `sequence`: strictly increasing sequence number per session
+
+### error event
+Purpose:
+- Emit non-fatal or terminal runtime errors.
+
+Payload:
+- Standard error payload.
+
+### complete event
+Purpose:
+- Emit terminal session completion result.
+
+Payload:
+- `path`: final artifact path
+- `durationMs`: session duration
+- `completedAt`: completion timestamp
+
+## Error Contract
+
+### Standard error payload
+- `code`: stable machine code
+- `message`: user-safe message
+- `details`: optional structured metadata
+- `retryable`: boolean retry hint
+
+### Error rules
+- Codes are append-only.
+- Existing codes are never repurposed.
+- Human-readable `message` is not a machine contract.
+
+### v1 baseline code families
+- Readiness and configuration
+- Lifecycle and transition
+- Hotkey and capture
+- Artifact finalization
+
+## Consistency Rules
+- Event stream is the primary live source.
+- `get_runtime_state` is the authoritative snapshot on reconnect.
+- Consumers must tolerate snapshot plus subsequent events.
+- `complete` is terminal for a session.
+
+## Validation Plan
+- Serialization tests for all command request and response payloads.
+- Serialization tests for the common event envelope and all event payload variants.
+- Contract tests for required and optional field behavior.
+- Stability tests for existing error codes.
+
+## Exit Criteria
+- All in-scope commands have concrete `v1` request and response schemas.
+- Event contract is limited to `state`, `live`, `error`, and `complete`.
+- Hotkey binding request includes `recorderConfig` defaults.
+- Error payload is stable and machine-parseable.

@@ -1,6 +1,6 @@
 classDiagram
     class CommandSet {
-      +initialize_runtime() RuntimeInitResponse
+      +initialize_recorder_runtime() RuntimeInitResponse
       +start_recording(delivery_mode, destination_override?, trigger_source?) StartRecordingResponse
       +stop_recording(session_id?) StopRecordingResponse
       +set_hotkey_bindings(push_to_talk_shortcut, toggle_shortcut) RuntimeStateResponse

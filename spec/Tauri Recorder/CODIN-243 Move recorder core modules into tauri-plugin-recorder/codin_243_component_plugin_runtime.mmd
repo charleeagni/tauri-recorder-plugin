@@ -1,0 +1,10 @@
+graph LR
+  A["Tauri Command Layer"] --> B["Recorder Lifecycle Controller"]
+  B --> C["Runtime State"]
+  B --> D["Readiness Evaluator"]
+  B --> E["Artifact Writer"]
+  B --> F["Event Publisher"]
+  F --> G["state event"]
+  F --> H["error event"]
+  F --> I["complete event"]
+  E --> J["Recording File"]

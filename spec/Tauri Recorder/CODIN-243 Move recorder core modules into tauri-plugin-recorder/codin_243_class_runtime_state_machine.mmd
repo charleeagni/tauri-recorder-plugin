@@ -1,0 +1,40 @@
+classDiagram
+  class RuntimeState {
+    +phase: Phase
+    +micPermission: PermissionState
+    +recordingFormat: String
+  }
+
+  class LifecycleController {
+    +initializeRecorderRuntime()
+    +startRecording()
+    +stopRecording()
+    +getRuntimeState()
+  }
+
+  class ReadinessEvaluator {
+    +buildReadiness(state)
+  }
+
+  class ArtifactWriter {
+    +finalizeRecording(session)
+    +writeFile(path)
+  }
+
+  class EventPublisher {
+    +emitState(state, readiness)
+    +emitError(error)
+    +emitComplete(result)
+  }
+
+  class ErrorModel {
+    +code: String
+    +message: String
+    +recoverable: bool
+  }
+
+  LifecycleController --> RuntimeState
+  LifecycleController --> ReadinessEvaluator
+  LifecycleController --> ArtifactWriter
+  LifecycleController --> EventPublisher
+  LifecycleController --> ErrorModel

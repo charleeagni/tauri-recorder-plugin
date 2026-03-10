@@ -39,6 +39,20 @@ pub enum DestinationPolicy {
 }
 
 #[derive(Debug, Clone, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RecorderConfig {
+    pub output_dir: Option<String>,
+    pub file_name_prefix: Option<String>,
+}
+
+#[derive(Debug, Clone, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct HotkeyBindings {
+    pub push_to_talk: Option<String>,
+    pub toggle: Option<String>,
+}
+
+#[derive(Debug, Clone, Deserialize, Serialize)]
 pub struct OutputDestination {
     pub policy: DestinationPolicy,
     pub base_dir: Option<String>,
@@ -81,15 +95,7 @@ pub enum PermissionState {
 #[derive(Debug, Clone, Deserialize, Serialize)]
 pub struct RuntimeState {
     pub phase: Phase,
-    pub mode: Mode,
-    pub active_trigger_source: Option<TriggerSource>,
-    pub hotkeys_enabled: bool,
-    pub shortcut_ready: bool,
     pub mic_permission: PermissionState,
-    pub input_monitoring_permission: PermissionState,
-    pub push_to_talk_shortcut: Option<String>,
-    pub toggle_shortcut: Option<String>,
-    pub recording_format: String,
 }
 
 #[derive(Debug, Clone, Deserialize, Serialize, PartialEq)]
@@ -198,29 +204,13 @@ pub struct StateEvent {
 }
 
 #[derive(Debug, Serialize)]
-pub struct InterimEvent {
+pub struct LiveEvent {
     pub contract_version: String,
     pub event_id: String,
-    pub session_id: String,
-    pub trigger_source: TriggerSource,
+    pub session_id: Option<String>,
     pub seq: u64,
     pub emitted_at_ms: u64,
-    pub elapsed_ms: u64,
-    pub audio_level_rms: f32,
-}
-
-#[derive(Debug, Serialize)]
-pub struct ChunkEvent {
-    pub contract_version: String,
-    pub event_id: String,
-    pub session_id: String,
-    pub trigger_source: TriggerSource,
-    pub seq: u64,
-    pub emitted_at_ms: u64,
-    pub encoding: String, // fixed to pcm16le
-    pub sample_rate_hz: u32,
-    pub channels: u32,
-    pub data_base64: String,
+    pub text: String,
 }
 
 #[derive(Debug, Serialize)]

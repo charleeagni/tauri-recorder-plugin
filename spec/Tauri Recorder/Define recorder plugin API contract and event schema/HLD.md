@@ -19,7 +19,7 @@ CODIN-242 (Parent: CODIN-241)
 ## Requirement Assessment
 - CODIN-241 establishes the architectural boundary: recorder orchestration must move into `tauri-plugin-recorder`, readiness remains plugin-owned, and overlay is macOS-only via `tauri-nspanel`.
 - CODIN-242 narrows this into an interface contract task: finalize command surface, runtime event schema, versioning policy, and machine-parseable error model.
-- Current consumer behavior in Personal/Steno already depends on equivalent capabilities (`initialize_runtime`, hotkey setup/capture, runtime state query, start/stop recording, state/interim/error/complete events), but app migration is handled later as a separate Personal workstream.
+- Current consumer behavior in Personal/Steno already depends on equivalent capabilities (`initialize_recorder_runtime`, hotkey setup/capture, runtime state query, start/stop recording, state/interim/error/complete events), but app migration is handled later as a separate Personal workstream.
 
 ## Design Goals
 - Provide a canonical plugin API that is app-agnostic.
@@ -36,7 +36,7 @@ CODIN-242 (Parent: CODIN-241)
 
 ## High-Level Design
 ### 1. Canonical command contract
-- Canonical commands: `initialize_runtime`, `start_recording`, `stop_recording`, `set_hotkey_bindings`, `capture_hotkey`, `get_runtime_state`.
+- Canonical commands: `initialize_recorder_runtime`, `start_recording`, `stop_recording`, `set_hotkey_bindings`, `capture_hotkey`, `get_runtime_state`.
 - Command names stay stable and do not fork by trigger type, but trigger source is modeled explicitly in payloads and state.
 - Add destination/output controls:
   - `set_output_destination`
