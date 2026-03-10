@@ -1,0 +1,40 @@
+sequenceDiagram
+    autonumber
+    actor A as Destination App
+    participant P as tauri-plugin-recorder
+    participant R as Readiness Evaluator
+    participant C as Audio Capture Engine
+
+    A->>P: initialize_runtime()
+    P->>R: evaluate checks
+    R-->>P: readiness snapshot
+    P-->>A: {contract_version: 0.1.0, state, readiness}
+    P-->>A: tauri-audio-plugin://state
+
+    A->>P: set_hotkey_bindings(push, toggle)
+    P-->>A: {contract_version: 0.1.0, state}
+
+    A->>P: set_output_destination(policy, base_dir?, subdir?)
+    P-->>A: {contract_version: 0.1.0, output_destination}
+
+    A->>P: start_recording(delivery_mode, destination_override?, trigger_source=manual)
+    P->>C: start()
+    C-->>P: ok
+    P-->>A: {contract_version: 0.1.0, session_id, trigger_source, state, effective_output_destination}
+    P-->>A: tauri-audio-plugin://state
+
+    loop while phase=recording
+        P->>C: snapshot()
+        C-->>P: audio chunk
+        P-->>A: tauri-audio-plugin://interim with trigger_source
+        P-->>A: tauri-audio-plugin://chunk when mode is chunks or both
+    end
+
+    Note over P: Hotkey-triggered sessions use shortcut_push_to_talk or shortcut_toggle
+
+    A->>P: stop_recording(session_id?)
+    P->>C: stop()
+    C-->>P: captured audio
+    P-->>A: {contract_version: 0.1.0, result(artifact metadata + trigger_source)}
+    P-->>A: tauri-audio-plugin://complete
+    P-->>A: tauri-audio-plugin://state

@@ -1,0 +1,119 @@
+classDiagram
+    class CommandSet {
+      +initialize_runtime() RuntimeInitResponse
+      +start_recording(delivery_mode, destination_override?, trigger_source?) StartRecordingResponse
+      +stop_recording(session_id?) StopRecordingResponse
+      +set_hotkey_bindings(push_to_talk_shortcut, toggle_shortcut) RuntimeStateResponse
+      +capture_hotkey(timeout_ms?) CaptureHotkeyResponse
+      +get_runtime_state() RuntimeStateResponse
+      +set_output_destination(config) OutputDestinationResponse
+      +get_output_destination() OutputDestinationResponse
+    }
+
+    class RuntimeInitResponse {
+      +contract_version: string
+      +state: RuntimeState
+      +readiness: ReadinessSnapshot
+      +shortcut_error: RuntimeError?
+    }
+
+    class RuntimeStateResponse {
+      +contract_version: string
+      +state: RuntimeState
+      +readiness: ReadinessSnapshot
+    }
+
+    class StartRecordingResponse {
+      +contract_version: string
+      +session_id: string
+      +trigger_source: manual|shortcut_push_to_talk|shortcut_toggle
+      +state: RuntimeState
+      +effective_output_destination: OutputDestination
+    }
+
+    class StopRecordingResponse {
+      +contract_version: string
+      +result: CompletionResult
+    }
+
+    class CaptureHotkeyResponse {
+      +contract_version: string
+      +shortcut: string?
+    }
+
+    class OutputDestinationResponse {
+      +contract_version: string
+      +output_destination: OutputDestination
+    }
+
+    class RuntimeState {
+      +phase: idle|recording|error
+      +mode: push_to_talk|toggle
+      +active_trigger_source: manual|shortcut_push_to_talk|shortcut_toggle|null
+      +shortcut_ready: bool
+      +mic_permission: unknown|granted|denied
+      +input_monitoring_permission: unknown|granted|denied
+      +push_to_talk_shortcut: string
+      +toggle_shortcut: string
+      +recording_format: string
+    }
+
+    class ReadinessSnapshot {
+      +aggregate_status: ready|degraded|blocked
+      +recording_ready: bool
+      +shortcut_ready: bool
+      +checks: ReadinessCheck[]
+      +issues: ReadinessIssue[]
+    }
+
+    class ReadinessCheck {
+      +check_id: string
+      +scope: string
+      +status: string
+      +code: string?
+      +guidance: string?
+    }
+
+    class ReadinessIssue {
+      +code: string
+      +message: string
+      +guidance: string
+    }
+
+    class CompletionResult {
+      +recording_wav_path: string
+      +duration_ms: int
+      +sample_rate_hz: int
+      +channels: int
+      +bit_depth: int
+      +delivery_mode: chunks|file|both
+      +trigger_source: manual|shortcut_push_to_talk|shortcut_toggle
+    }
+
+    class OutputDestination {
+      +policy: app_data|custom_path|temp
+      +base_dir: string?
+      +subdir: string
+      +file_pattern: string
+      +resolved_base_dir: string
+    }
+
+    class RuntimeError {
+      +code: string
+      +message: string
+      +recoverable: bool
+      +details: object?
+    }
+
+    RuntimeInitResponse --> RuntimeState
+    RuntimeInitResponse --> ReadinessSnapshot
+    RuntimeInitResponse --> RuntimeError
+    RuntimeStateResponse --> RuntimeState
+    RuntimeStateResponse --> ReadinessSnapshot
+    StartRecordingResponse --> RuntimeState
+    StartRecordingResponse --> OutputDestination
+    StopRecordingResponse --> CompletionResult
+    CaptureHotkeyResponse --> RuntimeError
+    OutputDestinationResponse --> OutputDestination
+    ReadinessSnapshot --> ReadinessCheck
+    ReadinessSnapshot --> ReadinessIssue

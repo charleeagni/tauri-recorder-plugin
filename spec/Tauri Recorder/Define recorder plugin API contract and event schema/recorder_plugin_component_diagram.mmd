@@ -1,0 +1,25 @@
+graph LR
+    App["Destination Tauri App\n(UI + Policy)"]
+    Cmd["Command Interface\ninitialize/start/stop/set_hotkey/capture/get_state/set_output/get_output"]
+    Events["Event Bus\ntauri-audio-plugin://state|interim|chunk|error|complete"]
+
+    subgraph Plugin["tauri-plugin-recorder"]
+        Runtime["Runtime Controller\nLifecycle + State Machine"]
+        Ready["Readiness Evaluator\nFull checks + issues"]
+        Hotkey["Hotkey Manager\nBinding + capture"]
+        Capture["Audio Capture Engine\nStart/stop/snapshot"]
+        Artifacts["Artifact Emitter\nWAV metadata + paths"]
+        Output["Destination Resolver\nconfig + runtime + session override"]
+        Error["Error Taxonomy\nStable machine codes"]
+    end
+
+    App -->|invoke| Cmd
+    Cmd --> Runtime
+    Runtime --> Ready
+    Runtime --> Hotkey
+    Runtime --> Capture
+    Runtime --> Artifacts
+    Runtime --> Output
+    Runtime --> Error
+    Runtime --> Events
+    Events -->|subscribe| App

@@ -60,5 +60,9 @@ venv.bak/
 *.vs/
 .Thumbs.db
 
-# Misc
-*.log
+# Generated Diagrams
+spec/**/*.png
+spec/**/*.svg
+spec/**/*.jpg
+spec/**/*.jpeg
+

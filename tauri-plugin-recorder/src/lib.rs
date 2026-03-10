@@ -1,0 +1,57 @@
+use tauri::{
+  plugin::{Builder, TauriPlugin},
+  Manager, Runtime,
+};
+
+pub use models::*;
+
+#[cfg(desktop)]
+mod desktop;
+#[cfg(mobile)]
+mod mobile;
+
+mod commands;
+mod error;
+mod models;
+
+pub use error::{Error, Result};
+
+#[cfg(desktop)]
+use desktop::Recorder;
+#[cfg(mobile)]
+use mobile::Recorder;
+
+/// Extensions to [`tauri::App`], [`tauri::AppHandle`] and [`tauri::Window`] to access the recorder APIs.
+pub trait RecorderExt<R: Runtime> {
+  fn recorder(&self) -> &Recorder<R>;
+}
+
+impl<R: Runtime, T: Manager<R>> crate::RecorderExt<R> for T {
+  fn recorder(&self) -> &Recorder<R> {
+    self.state::<Recorder<R>>().inner()
+  }
+}
+
+/// Initializes the plugin.
+pub fn init<R: Runtime>() -> TauriPlugin<R> {
+  Builder::new("recorder")
+    .invoke_handler(tauri::generate_handler![
+        commands::initialize_runtime,
+        commands::start_recording,
+        commands::stop_recording,
+        commands::set_hotkey_bindings,
+        commands::capture_hotkey,
+        commands::get_runtime_state,
+        commands::set_output_destination,
+        commands::get_output_destination,
+    ])
+    .setup(|app, api| {
+      #[cfg(mobile)]
+      let recorder = mobile::init(app, api)?;
+      #[cfg(desktop)]
+      let recorder = desktop::init(app, api)?;
+      app.manage(recorder);
+      Ok(())
+    })
+    .build()
+}
