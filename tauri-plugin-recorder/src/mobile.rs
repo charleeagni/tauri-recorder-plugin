@@ -33,6 +33,7 @@ impl<R: Runtime> Recorder<R> {
         &self,
         _output_dir: Option<String>,
         _file_name_prefix: Option<String>,
+        _trigger_source: TriggerSource,
     ) -> crate::Result<StartRecordingResponse> {
         Err(unsupported_platform_error())
     }
@@ -40,6 +41,7 @@ impl<R: Runtime> Recorder<R> {
     pub fn stop_recording(
         &self,
         _session_id: Option<String>,
+        _trigger_source: TriggerSource,
     ) -> crate::Result<StopRecordingResponse> {
         Err(unsupported_platform_error())
     }
@@ -71,6 +73,17 @@ impl<R: Runtime> Recorder<R> {
     }
 
     pub fn get_output_destination(&self) -> crate::Result<ConfigDestinationResponse> {
+        Err(unsupported_platform_error())
+    }
+
+    pub fn set_overlay_mode(
+        &self,
+        _overlay_mode: OverlayMode,
+    ) -> crate::Result<OverlayModeResponse> {
+        Err(unsupported_platform_error())
+    }
+
+    pub fn get_overlay_mode(&self) -> crate::Result<OverlayModeResponse> {
         Err(unsupported_platform_error())
     }
 }

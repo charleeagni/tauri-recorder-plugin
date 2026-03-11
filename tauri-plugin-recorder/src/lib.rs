@@ -10,10 +10,14 @@ mod desktop;
 #[cfg(mobile)]
 mod mobile;
 
+#[cfg(all(desktop, target_os = "macos"))]
+mod shortcut;
+
 mod commands;
 mod audio_capture;
 mod error;
 mod models;
+mod overlay_runtime;
 
 pub use error::{Error, Result};
 
@@ -45,6 +49,8 @@ pub fn init<R: Runtime>() -> TauriPlugin<R> {
         commands::get_runtime_state,
         commands::set_output_destination,
         commands::get_output_destination,
+        commands::set_overlay_mode,
+        commands::get_overlay_mode,
     ])
     .setup(|app, api| {
       #[cfg(mobile)]

@@ -17,7 +17,7 @@ pub(crate) async fn start_recording<R: Runtime>(
     output_dir: Option<String>,
     file_name_prefix: Option<String>,
 ) -> Result<StartRecordingResponse> {
-    app.recorder().start_recording(output_dir, file_name_prefix)
+    app.recorder().start_recording(output_dir, file_name_prefix, TriggerSource::Manual)
 }
 
 #[command]
@@ -25,7 +25,7 @@ pub(crate) async fn stop_recording<R: Runtime>(
     app: AppHandle<R>,
     session_id: Option<String>,
 ) -> Result<StopRecordingResponse> {
-    app.recorder().stop_recording(session_id)
+    app.recorder().stop_recording(session_id, TriggerSource::Manual)
 }
 
 #[command]
@@ -68,4 +68,19 @@ pub(crate) async fn get_output_destination<R: Runtime>(
     app: AppHandle<R>,
 ) -> Result<ConfigDestinationResponse> {
     app.recorder().get_output_destination()
+}
+
+#[command]
+pub(crate) async fn set_overlay_mode<R: Runtime>(
+    app: AppHandle<R>,
+    overlay_mode: OverlayMode,
+) -> Result<OverlayModeResponse> {
+    app.recorder().set_overlay_mode(overlay_mode)
+}
+
+#[command]
+pub(crate) async fn get_overlay_mode<R: Runtime>(
+    app: AppHandle<R>,
+) -> Result<OverlayModeResponse> {
+    app.recorder().get_overlay_mode()
 }

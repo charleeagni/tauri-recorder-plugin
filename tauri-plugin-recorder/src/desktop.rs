@@ -1,7 +1,7 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use chrono::Utc;
 use serde::de::DeserializeOwned;
@@ -9,6 +9,7 @@ use tauri::{plugin::PluginApi, AppHandle, Emitter, Manager, Runtime};
 
 use crate::audio_capture::{finalize_recording_wav, AudioWorker, CaptureEngineError};
 use crate::models::*;
+use crate::overlay_runtime::{sync_overlay_shell, OverlayRuntimePhase};
 
 const STATE_CHANNEL: &str = "tauri-audio-plugin://state";
 const ERROR_CHANNEL: &str = "tauri-audio-plugin://error";
@@ -45,6 +46,14 @@ struct RecorderRuntime {
     session_counter: u64,
     event_counter: u64,
     capture: AudioWorker,
+
+    toggle_shortcut: Option<String>,
+    hotkey_recorder_config: RecorderConfig,
+    #[cfg(target_os = "macos")]
+    shortcut_manager: Option<crate::shortcut::FnShortcutManager>,
+    last_toggle_press: Option<Instant>,
+    active_recording_trigger: Option<TriggerSource>,
+    overlay_mode: OverlayMode,
 }
 
 impl RecorderRuntime {
@@ -67,6 +76,17 @@ impl RecorderRuntime {
             session_counter: 0,
             event_counter: 0,
             capture: AudioWorker::new(),
+
+            toggle_shortcut: None,
+            hotkey_recorder_config: RecorderConfig {
+                output_dir: None,
+                file_name_prefix: None,
+            },
+            #[cfg(target_os = "macos")]
+            shortcut_manager: None,
+            last_toggle_press: None,
+            active_recording_trigger: None,
+            overlay_mode: OverlayMode::Default,
         }
     }
 
@@ -108,6 +128,7 @@ impl<R: Runtime> Recorder<R> {
         &self,
         output_dir: Option<String>,
         file_name_prefix: Option<String>,
+        trigger_source: TriggerSource,
     ) -> crate::Result<StartRecordingResponse> {
         let destination = OutputDestination {
             policy: if output_dir.is_some() {
@@ -143,6 +164,7 @@ impl<R: Runtime> Recorder<R> {
 
             let session_id = runtime.next_session_id();
             runtime.state.phase = Phase::Recording;
+            runtime.active_recording_trigger = Some(trigger_source.clone());
             runtime.active_session = Some(ActiveSession {
                 session_id: session_id.clone(),
                 started_at: Instant::now(),
@@ -159,28 +181,33 @@ impl<R: Runtime> Recorder<R> {
         Ok(StartRecordingResponse {
             contract_version: CONTRACT_VERSION.to_string(),
             session_id,
-            trigger_source: TriggerSource::Manual,
+            trigger_source,
             state,
             effective_output_destination: effective,
         })
     }
 
-    pub fn stop_recording(&self, session_id: Option<String>) -> crate::Result<StopRecordingResponse> {
+    pub fn stop_recording(
+        &self,
+        session_id: Option<String>,
+        trigger_source: TriggerSource,
+    ) -> crate::Result<StopRecordingResponse> {
         let (captured, recording_path, elapsed, finalized_session_id) = {
             let runtime = self.runtime.lock().expect("runtime mutex poisoned");
-            let (active_session_id, active_started_at, active_destination) = match runtime.active_session.as_ref() {
-                Some(active) => (
-                    active.session_id.clone(),
-                    active.started_at,
-                    active.output_destination.clone(),
-                ),
-                None => {
-                    let err = crate::Error::invalid_transition("No active recording session.");
-                    drop(runtime);
-                    self.emit_error_event_from_error(&err);
-                    return Err(err);
-                }
-            };
+            let (active_session_id, active_started_at, active_destination) =
+                match runtime.active_session.as_ref() {
+                    Some(active) => (
+                        active.session_id.clone(),
+                        active.started_at,
+                        active.output_destination.clone(),
+                    ),
+                    None => {
+                        let err = crate::Error::invalid_transition("No active recording session.");
+                        drop(runtime);
+                        self.emit_error_event_from_error(&err);
+                        return Err(err);
+                    }
+                };
 
             if let Some(requested) = session_id.as_ref() {
                 if requested != &active_session_id {
@@ -199,8 +226,7 @@ impl<R: Runtime> Recorder<R> {
                 err
             })?;
 
-            let output_path =
-                build_recording_output_path(&active_destination, &active_session_id);
+            let output_path = build_recording_output_path(&active_destination, &active_session_id);
             (
                 captured,
                 output_path,
@@ -208,6 +234,14 @@ impl<R: Runtime> Recorder<R> {
                 active_session_id,
             )
         };
+
+        let transcribing_state_event = {
+            let mut runtime = self.runtime.lock().expect("runtime mutex poisoned");
+            runtime.state.phase = Phase::Transcribing;
+            runtime.refresh_readiness();
+            build_state_event(&mut runtime)
+        };
+        self.emit_state_event(&transcribing_state_event);
 
         if let Some(parent) = Path::new(&recording_path).parent() {
             fs::create_dir_all(parent).map_err(|e| {
@@ -232,6 +266,10 @@ impl<R: Runtime> Recorder<R> {
         let (result, complete_event, state_event) = {
             let mut runtime = self.runtime.lock().expect("runtime mutex poisoned");
             runtime.active_session = None;
+            let _final_trigger = runtime
+                .active_recording_trigger
+                .take()
+                .unwrap_or(TriggerSource::Manual);
             runtime.state.phase = Phase::Idle;
             runtime.refresh_readiness();
 
@@ -242,14 +280,14 @@ impl<R: Runtime> Recorder<R> {
                 channels: 1,
                 bit_depth: 16,
                 delivery_mode: DeliveryMode::File,
-                trigger_source: TriggerSource::Manual,
+                trigger_source: trigger_source.clone(),
             };
 
             let complete_event = CompleteEvent {
                 contract_version: CONTRACT_VERSION.to_string(),
                 event_id: runtime.next_event_id("complete"),
                 session_id: finalized_session_id,
-                trigger_source: TriggerSource::Manual,
+                trigger_source: trigger_source.clone(),
                 emitted_at_ms: now_ms(),
                 result: result.clone(),
             };
@@ -267,28 +305,147 @@ impl<R: Runtime> Recorder<R> {
         })
     }
 
+    #[cfg(not(target_os = "macos"))]
     pub fn set_hotkey_bindings(
         &self,
         _bindings: HotkeyBindings,
         _recorder_config: RecorderConfig,
     ) -> crate::Result<SetHotkeyBindingsResponse> {
         let err = crate::Error::new(
-            "out_of_scope",
-            "Hotkey management is out of scope for CODIN-243.",
+            "unsupported_platform",
+            "Hotkey management is supported only on macOS.",
             false,
         );
         self.emit_error_event_from_error(&err);
         Err(err)
     }
 
+    #[cfg(target_os = "macos")]
+    pub fn set_hotkey_bindings(
+        &self,
+        bindings: HotkeyBindings,
+        recorder_config: RecorderConfig,
+    ) -> crate::Result<SetHotkeyBindingsResponse> {
+        let mut runtime = self.runtime.lock().expect("runtime mutex poisoned");
+
+        let toggle = if let Some(toggle_str) = &bindings.toggle {
+            let normalized = crate::shortcut::normalize_toggle_shortcut(toggle_str)
+                .map_err(|e| crate::Error::new(e.code.as_str(), e.message, false))?;
+            Some(normalized)
+        } else {
+            runtime.toggle_shortcut.clone()
+        };
+
+        if let Some(toggle_str) = toggle.as_ref() {
+            runtime.toggle_shortcut = Some(toggle_str.clone());
+        }
+
+        if recorder_config.output_dir.is_some() {
+            runtime.hotkey_recorder_config.output_dir = recorder_config.output_dir;
+        }
+        if recorder_config.file_name_prefix.is_some() {
+            runtime.hotkey_recorder_config.file_name_prefix = recorder_config.file_name_prefix;
+        }
+
+        // Re-init shortcut manager
+        let mut err_response = None;
+
+        if let Some(toggle_str) = &runtime.toggle_shortcut {
+            match crate::shortcut::initialize_shortcuts_with_timeout(
+                self.app.clone(),
+                1000,
+                toggle_str,
+                shortcut_event_handler::<R>,
+            ) {
+                Ok(manager) => {
+                    runtime.shortcut_manager = Some(manager);
+                }
+                Err(e) => {
+                    let plugin_err = crate::Error::new(e.code.as_str(), e.message, false);
+                    runtime.shortcut_manager = None;
+                    self.emit_error_event_from_error(&plugin_err);
+                    err_response = Some(plugin_err);
+                }
+            }
+        }
+
+        runtime.refresh_readiness();
+        let state_event = build_state_event(&mut runtime);
+        let response_state = runtime.state.clone();
+        drop(runtime);
+
+        self.emit_state_event(&state_event);
+
+        if let Some(err) = err_response {
+            return Err(err);
+        }
+
+        Ok(SetHotkeyBindingsResponse {
+            contract_version: CONTRACT_VERSION.to_string(),
+            state: response_state,
+        })
+    }
+
+    #[cfg(not(target_os = "macos"))]
     pub fn capture_hotkey(&self, _timeout_ms: u64) -> crate::Result<CaptureHotkeyResponse> {
         let err = crate::Error::new(
-            "out_of_scope",
-            "Hotkey capture is out of scope for CODIN-243.",
+            "unsupported_platform",
+            "Hotkey capture is supported only on macOS.",
             false,
         );
         self.emit_error_event_from_error(&err);
         Err(err)
+    }
+
+    #[cfg(target_os = "macos")]
+    pub fn capture_hotkey(&self, timeout_ms: u64) -> crate::Result<CaptureHotkeyResponse> {
+        // Suspend hotkeys by taking the manager, then resuming after.
+        let suspended_manager = {
+            let mut runtime = self.runtime.lock().expect("runtime mutex poisoned");
+            runtime.shortcut_manager.take()
+        };
+
+        let result = crate::shortcut::capture_hotkey(Duration::from_millis(timeout_ms));
+
+        let mut runtime = self.runtime.lock().expect("runtime mutex poisoned");
+        if suspended_manager.is_some() {
+            if let Some(toggle_str) = &runtime.toggle_shortcut {
+                if let Ok(manager) = crate::shortcut::initialize_shortcuts_with_timeout(
+                    self.app.clone(),
+                    1000,
+                    toggle_str,
+                    shortcut_event_handler::<R>,
+                ) {
+                    runtime.shortcut_manager = Some(manager);
+                }
+            }
+        }
+
+        match result {
+            Ok(Some(shortcut)) => Ok(CaptureHotkeyResponse {
+                contract_version: CONTRACT_VERSION.to_string(),
+                status: CaptureHotkeyStatus::Captured,
+                shortcut: Some(shortcut),
+            }),
+            Ok(None) => Ok(CaptureHotkeyResponse {
+                contract_version: CONTRACT_VERSION.to_string(),
+                status: CaptureHotkeyStatus::Cancelled,
+                shortcut: None,
+            }),
+            Err(e) => {
+                if e.contains("Timed out") {
+                    Ok(CaptureHotkeyResponse {
+                        contract_version: CONTRACT_VERSION.to_string(),
+                        status: CaptureHotkeyStatus::Timeout,
+                        shortcut: None,
+                    })
+                } else {
+                    let err = crate::Error::new("capture_failed", e, false);
+                    self.emit_error_event_from_error(&err);
+                    Err(err)
+                }
+            }
+        }
     }
 
     pub fn get_runtime_state(&self) -> crate::Result<GetRuntimeStateResponse> {
@@ -335,6 +492,33 @@ impl<R: Runtime> Recorder<R> {
         })
     }
 
+    pub fn set_overlay_mode(&self, overlay_mode: OverlayMode) -> crate::Result<OverlayModeResponse> {
+        let current_state = {
+            let mut runtime = self.runtime.lock().expect("runtime mutex poisoned");
+            runtime.overlay_mode = overlay_mode.clone();
+            runtime.state.clone()
+        };
+
+        if overlay_mode == OverlayMode::Disabled {
+            sync_overlay_shell(&self.app, OverlayRuntimePhase::Idle);
+        } else if overlay_mode == OverlayMode::Default {
+            sync_overlay_shell(&self.app, map_overlay_phase(&current_state.phase));
+        }
+
+        Ok(OverlayModeResponse {
+            contract_version: CONTRACT_VERSION.to_string(),
+            overlay_mode,
+        })
+    }
+
+    pub fn get_overlay_mode(&self) -> crate::Result<OverlayModeResponse> {
+        let runtime = self.runtime.lock().expect("runtime mutex poisoned");
+        Ok(OverlayModeResponse {
+            contract_version: CONTRACT_VERSION.to_string(),
+            overlay_mode: runtime.overlay_mode.clone(),
+        })
+    }
+
     fn resolve_effective_output_destination(
         &self,
         destination: &OutputDestination,
@@ -366,6 +550,7 @@ impl<R: Runtime> Recorder<R> {
 
     fn emit_state_event(&self, event: &StateEvent) {
         let _ = self.app.emit(STATE_CHANNEL, event);
+        self.sync_overlay_runtime_for_state(&event.state);
     }
 
     fn emit_complete_event(&self, event: &CompleteEvent) {
@@ -396,6 +581,28 @@ impl<R: Runtime> Recorder<R> {
             },
         };
         let _ = self.app.emit(ERROR_CHANNEL, &error_event);
+    }
+
+    fn sync_overlay_runtime_for_state(&self, state: &RuntimeState) {
+        let overlay_mode = {
+            let runtime = self.runtime.lock().expect("runtime mutex poisoned");
+            runtime.overlay_mode.clone()
+        };
+
+        if overlay_mode != OverlayMode::Default {
+            return;
+        }
+
+        sync_overlay_shell(&self.app, map_overlay_phase(&state.phase));
+    }
+}
+
+fn map_overlay_phase(phase: &Phase) -> OverlayRuntimePhase {
+    match phase {
+        Phase::Idle => OverlayRuntimePhase::Idle,
+        Phase::Recording => OverlayRuntimePhase::Recording,
+        Phase::Transcribing => OverlayRuntimePhase::Transcribing,
+        Phase::Error => OverlayRuntimePhase::Error,
     }
 }
 
@@ -502,7 +709,10 @@ fn compute_readiness(state: &RuntimeState) -> Readiness {
     }
 }
 
-fn build_recording_output_path(destination: &EffectiveOutputDestination, session_id: &str) -> String {
+fn build_recording_output_path(
+    destination: &EffectiveOutputDestination,
+    session_id: &str,
+) -> String {
     let mut base = destination
         .resolved_base_dir
         .as_ref()
@@ -532,6 +742,69 @@ fn now_ms() -> u64 {
 
 fn timestamp_token() -> String {
     Utc::now().format("%Y%m%d_%H%M%S_%3f").to_string()
+}
+
+#[cfg(target_os = "macos")]
+fn shortcut_event_handler<R: Runtime>(
+    app: &AppHandle<R>,
+    _binding: crate::shortcut::ShortcutBinding,
+    is_pressed: bool,
+) {
+    if !is_pressed {
+        return;
+    }
+
+    let mut execute_start = false;
+    let mut execute_stop = false;
+    let mut config_output_dir = None;
+    let mut config_file_name_prefix = None;
+
+    {
+        use crate::RecorderExt;
+        let recorder = app.recorder();
+        let mut runtime = recorder.runtime.lock().expect("runtime mutex poisoned");
+
+        if let Some(last_press) = runtime.last_toggle_press {
+            if last_press.elapsed() < Duration::from_millis(300) {
+                return; // Debounce
+            }
+        }
+        runtime.last_toggle_press = Some(Instant::now());
+
+        println!("event=hotkey_toggle_pressed current_phase={:?}", runtime.state.phase);
+
+        match runtime.state.phase {
+            Phase::Idle | Phase::Error => {
+                execute_start = true;
+                config_output_dir = runtime.hotkey_recorder_config.output_dir.clone();
+                config_file_name_prefix = runtime.hotkey_recorder_config.file_name_prefix.clone();
+            }
+            Phase::Recording => {
+                execute_stop = true;
+            }
+            Phase::Transcribing => {}
+        }
+    }
+
+    if execute_start {
+        println!("action=hotkey_start_recording");
+        use crate::RecorderExt;
+        if let Err(e) = app.recorder().start_recording(
+            config_output_dir,
+            config_file_name_prefix,
+            TriggerSource::ShortcutToggle,
+        ) {
+            eprintln!("error=hotkey_start_failed message={}", e);
+        }
+    } else if execute_stop {
+        println!("action=hotkey_stop_recording");
+        use crate::RecorderExt;
+        if let Err(e) = app
+            .recorder()
+            .stop_recording(None, TriggerSource::ShortcutToggle) {
+            eprintln!("error=hotkey_stop_failed message={}", e);
+        }
+    }
 }
 
 #[cfg(test)]

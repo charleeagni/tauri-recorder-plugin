@@ -1,4 +1,5 @@
 import { invoke } from '@tauri-apps/api/core';
+import { listen } from '@tauri-apps/api/event';
 
 export const CONTRACT_VERSION = "0.1.0";
 
@@ -23,7 +24,9 @@ export interface EffectiveOutputDestination {
   resolvedBaseDir?: string | null;
 }
 
-export type Phase = "idle" | "recording" | "error";
+export type Phase = "idle" | "recording" | "transcribing" | "error";
+
+export type OverlayMode = "default" | "consumer" | "disabled";
 
 export type PermissionState = "unknown" | "granted" | "denied";
 
@@ -98,14 +101,32 @@ export interface SetHotkeyBindingsResponse {
   state: RuntimeState;
 }
 
+export type CaptureHotkeyStatus = "captured" | "cancelled" | "timeout";
+
 export interface CaptureHotkeyResponse {
   contractVersion: string;
+  status: CaptureHotkeyStatus;
   shortcut?: string | null;
+}
+
+export interface RecorderConfig {
+  outputDir?: string | null;
+  fileNamePrefix?: string | null;
+}
+
+export interface HotkeyBindings {
+  pushToTalk?: string | null;
+  toggle?: string | null;
 }
 
 export interface ConfigDestinationResponse {
   contractVersion: string;
   outputDestination: OutputDestination;
+}
+
+export interface OverlayModeResponse {
+  contractVersion: string;
+  overlayMode: OverlayMode;
 }
 
 // Commands
@@ -128,12 +149,12 @@ export async function stopRecording(sessionId?: string): Promise<StopRecordingRe
 }
 
 export async function setHotkeyBindings(
-  pushToTalkShortcut?: string,
-  toggleShortcut?: string
+  bindings: HotkeyBindings,
+  recorderConfig: RecorderConfig
 ): Promise<SetHotkeyBindingsResponse> {
   return await invoke<SetHotkeyBindingsResponse>('plugin:recorder|set_hotkey_bindings', {
-    pushToTalkShortcut,
-    toggleShortcut,
+    bindings,
+    recorderConfig,
   });
 }
 
@@ -161,6 +182,16 @@ export async function setOutputDestination(
 
 export async function getOutputDestination(): Promise<ConfigDestinationResponse> {
   return await invoke<ConfigDestinationResponse>('plugin:recorder|get_output_destination');
+}
+
+export async function setOverlayMode(overlayMode: OverlayMode): Promise<OverlayModeResponse> {
+  return await invoke<OverlayModeResponse>('plugin:recorder|set_overlay_mode', {
+    overlayMode,
+  });
+}
+
+export async function getOverlayMode(): Promise<OverlayModeResponse> {
+  return await invoke<OverlayModeResponse>('plugin:recorder|get_overlay_mode');
 }
 
 // Events
@@ -192,4 +223,63 @@ export interface CompleteEvent {
   triggerSource: TriggerSource;
   emittedAtMs: number;
   result: RecordingResult;
+}
+
+export interface OverlayRenderContext {
+  state: RuntimeState;
+}
+
+export interface OverlayPhaseViews<T> {
+  idle?: T;
+  recording?: T;
+  transcribing?: T;
+  error?: T;
+  fallback?: T;
+}
+
+export function resolveOverlayView<T>(
+  state: RuntimeState | null | undefined,
+  views: OverlayPhaseViews<T>
+): T | null {
+  if (!state) {
+    return views.fallback ?? null;
+  }
+
+  if (state.phase === "recording") {
+    return views.recording ?? views.fallback ?? null;
+  }
+
+  if (state.phase === "transcribing") {
+    return views.transcribing ?? views.fallback ?? null;
+  }
+
+  if (state.phase === "error") {
+    return views.error ?? views.fallback ?? null;
+  }
+
+  return views.idle ?? views.fallback ?? null;
+}
+
+export interface OverlayStateSubscriptionOptions {
+  overlayMode?: OverlayMode;
+  includeInitialState?: boolean;
+}
+
+export async function subscribeOverlayState(
+  onState: (state: RuntimeState) => void,
+  options: OverlayStateSubscriptionOptions = {}
+): Promise<() => void> {
+  const mode = options.overlayMode ?? "consumer";
+  const includeInitial = options.includeInitialState ?? true;
+
+  await setOverlayMode(mode);
+
+  if (includeInitial) {
+    const snapshot = await getRuntimeState();
+    onState(snapshot.state);
+  }
+
+  return await listen<StateEvent>(CHANNELS.STATE, (event) => {
+    onState(event.payload.state);
+  });
 }

@@ -53,6 +53,7 @@ pub struct HotkeyBindings {
 }
 
 #[derive(Debug, Clone, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct OutputDestination {
     pub policy: DestinationPolicy,
     pub base_dir: Option<String>,
@@ -61,6 +62,7 @@ pub struct OutputDestination {
 }
 
 #[derive(Debug, Clone, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct EffectiveOutputDestination {
     pub policy: DestinationPolicy,
     pub base_dir: Option<String>,
@@ -74,7 +76,22 @@ pub struct EffectiveOutputDestination {
 pub enum Phase {
     Idle,
     Recording,
+    Transcribing,
     Error,
+}
+
+#[derive(Debug, Clone, Deserialize, Serialize, PartialEq)]
+#[serde(rename_all = "snake_case")]
+pub enum OverlayMode {
+    Default,
+    Consumer,
+    Disabled,
+}
+
+impl Default for OverlayMode {
+    fn default() -> Self {
+        Self::Default
+    }
 }
 
 #[derive(Debug, Clone, Deserialize, Serialize, PartialEq)]
@@ -93,6 +110,7 @@ pub enum PermissionState {
 }
 
 #[derive(Debug, Clone, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct RuntimeState {
     pub phase: Phase,
     pub mic_permission: PermissionState,
@@ -107,6 +125,7 @@ pub enum AggregateStatus {
 }
 
 #[derive(Debug, Clone, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct Check {
     pub check_id: String,
     pub scope: String,
@@ -116,6 +135,7 @@ pub struct Check {
 }
 
 #[derive(Debug, Clone, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct Issue {
     pub code: String,
     pub message: String,
@@ -123,6 +143,7 @@ pub struct Issue {
 }
 
 #[derive(Debug, Clone, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct Readiness {
     pub aggregate_status: AggregateStatus,
     pub recording_ready: bool,
@@ -132,6 +153,7 @@ pub struct Readiness {
 }
 
 #[derive(Debug, Clone, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct RecordingResult {
     pub recording_wav_path: String,
     pub duration_ms: u64,
@@ -146,6 +168,7 @@ pub struct RecordingResult {
 // Using snake_case default by serde config (needs #[serde(rename_all = "snake_case")] if struct but fields are already snake_case)
 
 #[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct InitializeRuntimeResponse {
     pub contract_version: String,
     pub state: RuntimeState,
@@ -154,6 +177,7 @@ pub struct InitializeRuntimeResponse {
 }
 
 #[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct StartRecordingResponse {
     pub contract_version: String,
     pub session_id: String,
@@ -163,12 +187,14 @@ pub struct StartRecordingResponse {
 }
 
 #[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct StopRecordingResponse {
     pub contract_version: String,
     pub result: RecordingResult,
 }
 
 #[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct GetRuntimeStateResponse {
     pub contract_version: String,
     pub state: RuntimeState,
@@ -176,25 +202,45 @@ pub struct GetRuntimeStateResponse {
 }
 
 #[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct SetHotkeyBindingsResponse {
     pub contract_version: String,
     pub state: RuntimeState,
 }
 
+#[derive(Debug, Clone, Deserialize, Serialize, PartialEq)]
+#[serde(rename_all = "snake_case")]
+pub enum CaptureHotkeyStatus {
+    Captured,
+    Cancelled,
+    Timeout,
+}
+
 #[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct CaptureHotkeyResponse {
     pub contract_version: String,
+    pub status: CaptureHotkeyStatus,
     pub shortcut: Option<String>,
 }
 
 #[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct ConfigDestinationResponse {
     pub contract_version: String,
     pub output_destination: OutputDestination,
 }
 
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct OverlayModeResponse {
+    pub contract_version: String,
+    pub overlay_mode: OverlayMode,
+}
+
 // Events schema
 #[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct StateEvent {
     pub contract_version: String,
     pub event_id: String,
@@ -204,6 +250,7 @@ pub struct StateEvent {
 }
 
 #[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct LiveEvent {
     pub contract_version: String,
     pub event_id: String,
@@ -214,6 +261,7 @@ pub struct LiveEvent {
 }
 
 #[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct ErrorEvent {
     pub contract_version: String,
     pub event_id: String,
@@ -222,6 +270,7 @@ pub struct ErrorEvent {
 }
 
 #[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct CompleteEvent {
     pub contract_version: String,
     pub event_id: String,
