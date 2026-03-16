@@ -103,7 +103,10 @@ impl FnShortcutManager {
         let thread_handle = thread::spawn(move || {
             while running_clone.load(Ordering::SeqCst) {
                 while let Some(event) = manager.try_recv() {
-                    println!("event=hotkey_manager_received id={:?} state={:?}", event.id, event.state);
+                    println!(
+                        "event=hotkey_manager_received id={:?} state={:?}",
+                        event.id, event.state
+                    );
                     let Some((_, binding)) = registered_hotkeys
                         .iter()
                         .find(|(hotkey_id, _)| *hotkey_id == event.id)
@@ -233,7 +236,8 @@ pub fn capture_hotkey(timeout: Duration) -> Result<Option<String>, String> {
 }
 
 fn normalize_shortcut(shortcut: &str, label: &str) -> Result<String, ShortcutBackendError> {
-    let input = shortcut.trim()
+    let input = shortcut
+        .trim()
         .replace("CommandOrControl", "Command")
         .replace("CmdOrCtrl", "Command");
 
@@ -255,23 +259,15 @@ fn normalize_shortcut(shortcut: &str, label: &str) -> Result<String, ShortcutBac
         ));
     }
 
-    if parsed.key.is_none() {
-        return Err(ShortcutBackendError::new(
-            ShortcutBackendErrorCode::InvalidShortcut,
-            format!(
-                "{} shortcut '{}' must include a base key (e.g. 'A', 'R', 'Space'). Modifier-only shortcuts are not allowed.",
-                label,
-                shortcut.trim()
-            ),
-        ));
-    }
-
     Ok(parsed.to_string())
 }
 
 fn validate_reserved_shortcut(shortcut: &str, label: &str) -> Result<(), ShortcutBackendError> {
     let normalized = shortcut.to_ascii_lowercase().replace(" ", "");
-    if RESERVED_SHORTCUTS.iter().any(|&rs| normalized == rs || normalized == rs.replace("command", "cmd")) {
+    if RESERVED_SHORTCUTS
+        .iter()
+        .any(|&rs| normalized == rs || normalized == rs.replace("command", "cmd"))
+    {
         return Err(ShortcutBackendError::new(
             ShortcutBackendErrorCode::ReservedShortcut,
             format!(
@@ -282,4 +278,48 @@ fn validate_reserved_shortcut(shortcut: &str, label: &str) -> Result<(), Shortcu
     }
 
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn normalizes_valid_shortcuts() {
+        assert_eq!(
+            normalize_shortcut("Cmd+Space", "test").unwrap(),
+            "Cmd+Space"
+        );
+        assert_eq!(
+            normalize_shortcut("Ctrl+Shift+A", "test").unwrap(),
+            "Ctrl+Shift+A"
+        );
+        assert_eq!(
+            normalize_shortcut("  CommandOrControl+Z  ", "test").unwrap(),
+            "Cmd+Z"
+        );
+    }
+
+    #[test]
+    fn rejects_missing_modifiers() {
+        let err = normalize_shortcut("A", "test").unwrap_err();
+        assert_eq!(err.code, ShortcutBackendErrorCode::ShortcutModifierRequired);
+        assert!(err.message.contains("at least one modifier"));
+    }
+
+    #[test]
+    fn rejects_missing_base_key() {
+        let err = normalize_shortcut("Cmd+Shift", "test").unwrap_err();
+        assert_eq!(err.code, ShortcutBackendErrorCode::InvalidShortcut);
+    }
+
+    #[test]
+    fn validates_reserved_shortcuts() {
+        assert!(validate_reserved_shortcut("Command+T", "test").is_ok());
+        assert!(validate_reserved_shortcut("Ctrl+Space", "test").is_err());
+        assert!(validate_reserved_shortcut("cmd+q", "test").is_err());
+        assert!(validate_reserved_shortcut("command+q", "test").is_err());
+        assert!(validate_reserved_shortcut("Command+Space", "test").is_err());
+        assert!(validate_reserved_shortcut("Cmd+Tab", "test").is_err());
+    }
 }

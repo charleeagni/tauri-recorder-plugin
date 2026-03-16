@@ -7,8 +7,9 @@
     "strict": true,
     "noUnusedLocals": true,
     "noImplicitAny": true,
-    "noEmit": true
+    "noEmit": true,
+    "jsx": "react-jsx"
   },
-  "include": ["guest-js/*.ts"],
+  "include": ["guest-js/*.ts", "guest-js/*.tsx"],
   "exclude": ["dist-js", "node_modules"]
 }

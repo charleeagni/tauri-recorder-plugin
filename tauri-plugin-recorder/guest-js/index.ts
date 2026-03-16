@@ -26,13 +26,17 @@ export interface EffectiveOutputDestination {
 
 export type Phase = "idle" | "recording" | "transcribing" | "error";
 
-export type OverlayMode = "default" | "consumer" | "disabled";
+export type OverlayMode =
+  | { type: "default" }
+  | { type: "consumer"; consumerUrl: string }
+  | { type: "disabled" };
 
 export type PermissionState = "unknown" | "granted" | "denied";
 
 export interface RuntimeState {
   phase: Phase;
   micPermission: PermissionState;
+  activeToggleShortcut?: string | null;
 }
 
 export type AggregateStatus = "ready" | "degraded" | "blocked";
@@ -266,20 +270,20 @@ export interface OverlayStateSubscriptionOptions {
 }
 
 export async function subscribeOverlayState(
-  onState: (state: RuntimeState) => void,
+  onState: (state: RuntimeState, readiness: Readiness) => void,
   options: OverlayStateSubscriptionOptions = {}
 ): Promise<() => void> {
-  const mode = options.overlayMode ?? "consumer";
+  const mode: OverlayMode = options.overlayMode ?? { type: "consumer", consumerUrl: "index.html#overlay" };
   const includeInitial = options.includeInitialState ?? true;
 
   await setOverlayMode(mode);
 
   if (includeInitial) {
     const snapshot = await getRuntimeState();
-    onState(snapshot.state);
+    onState(snapshot.state, snapshot.readiness);
   }
 
   return await listen<StateEvent>(CHANNELS.STATE, (event) => {
-    onState(event.payload.state);
+    onState(event.payload.state, event.payload.readiness);
   });
 }

@@ -81,10 +81,16 @@ pub enum Phase {
 }
 
 #[derive(Debug, Clone, Deserialize, Serialize, PartialEq)]
-#[serde(rename_all = "snake_case")]
+#[serde(rename_all = "snake_case", tag = "type")]
 pub enum OverlayMode {
+    // Plugin manages window and default indicator UI.
     Default,
-    Consumer,
+
+    // Plugin manages window; webview loads consumer-provided URL.
+    #[serde(rename_all = "camelCase")]
+    Consumer { consumer_url: String },
+
+    // No overlay window is spawned or shown.
     Disabled,
 }
 
@@ -114,6 +120,7 @@ pub enum PermissionState {
 pub struct RuntimeState {
     pub phase: Phase,
     pub mic_permission: PermissionState,
+    pub active_toggle_shortcut: Option<String>,
 }
 
 #[derive(Debug, Clone, Deserialize, Serialize, PartialEq)]

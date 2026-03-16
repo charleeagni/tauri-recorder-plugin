@@ -9,7 +9,9 @@ use tauri::{plugin::PluginApi, AppHandle, Emitter, Manager, Runtime};
 
 use crate::audio_capture::{finalize_recording_wav, AudioWorker, CaptureEngineError};
 use crate::models::*;
-use crate::overlay_runtime::{sync_overlay_shell, OverlayRuntimePhase};
+use crate::overlay_runtime::{
+    navigate_overlay_if_exists, sync_overlay_shell, DEFAULT_OVERLAY_URL, OverlayRuntimePhase,
+};
 
 const STATE_CHANNEL: &str = "tauri-audio-plugin://state";
 const ERROR_CHANNEL: &str = "tauri-audio-plugin://error";
@@ -61,10 +63,11 @@ impl RecorderRuntime {
         let state = RuntimeState {
             phase: Phase::Idle,
             mic_permission: PermissionState::Granted,
+            active_toggle_shortcut: None,
         };
 
         Self {
-            readiness: compute_readiness(&state),
+            readiness: compute_readiness(&state, false),
             state,
             output_destination: OutputDestination {
                 policy: DestinationPolicy::AppData,
@@ -101,7 +104,13 @@ impl RecorderRuntime {
     }
 
     fn refresh_readiness(&mut self) {
-        self.readiness = compute_readiness(&self.state);
+        #[cfg(target_os = "macos")]
+        let shortcut_ready = self.shortcut_manager.is_some();
+        #[cfg(not(target_os = "macos"))]
+        let shortcut_ready = false;
+
+        self.state.active_toggle_shortcut = self.toggle_shortcut.clone();
+        self.readiness = compute_readiness(&self.state, shortcut_ready);
     }
 }
 
@@ -347,7 +356,7 @@ impl<R: Runtime> Recorder<R> {
             runtime.hotkey_recorder_config.file_name_prefix = recorder_config.file_name_prefix;
         }
 
-        // Re-init shortcut manager
+        drop(runtime.shortcut_manager.take());
         let mut err_response = None;
 
         if let Some(toggle_str) = &runtime.toggle_shortcut {
@@ -499,10 +508,21 @@ impl<R: Runtime> Recorder<R> {
             runtime.state.clone()
         };
 
-        if overlay_mode == OverlayMode::Disabled {
-            sync_overlay_shell(&self.app, OverlayRuntimePhase::Idle);
-        } else if overlay_mode == OverlayMode::Default {
-            sync_overlay_shell(&self.app, map_overlay_phase(&current_state.phase));
+        match &overlay_mode {
+            OverlayMode::Disabled => {
+                // Force-hide any existing overlay window.
+                sync_overlay_shell(&self.app, OverlayRuntimePhase::Idle, DEFAULT_OVERLAY_URL);
+            }
+            OverlayMode::Default => {
+                // Navigate existing window back to default URL if mode switched.
+                navigate_overlay_if_exists(&self.app, DEFAULT_OVERLAY_URL);
+                sync_overlay_shell(&self.app, map_overlay_phase(&current_state.phase), DEFAULT_OVERLAY_URL);
+            }
+            OverlayMode::Consumer { consumer_url } => {
+                // Navigate existing window to consumer URL if mode switched.
+                navigate_overlay_if_exists(&self.app, consumer_url);
+                sync_overlay_shell(&self.app, map_overlay_phase(&current_state.phase), consumer_url);
+            }
         }
 
         Ok(OverlayModeResponse {
@@ -589,11 +609,16 @@ impl<R: Runtime> Recorder<R> {
             runtime.overlay_mode.clone()
         };
 
-        if overlay_mode != OverlayMode::Default {
-            return;
+        // Plugin owns show/hide for both Default and Consumer; only Disabled skips.
+        match &overlay_mode {
+            OverlayMode::Disabled => {}
+            OverlayMode::Default => {
+                sync_overlay_shell(&self.app, map_overlay_phase(&state.phase), DEFAULT_OVERLAY_URL);
+            }
+            OverlayMode::Consumer { consumer_url } => {
+                sync_overlay_shell(&self.app, map_overlay_phase(&state.phase), consumer_url);
+            }
         }
-
-        sync_overlay_shell(&self.app, map_overlay_phase(&state.phase));
     }
 }
 
@@ -667,7 +692,7 @@ fn build_state_event(runtime: &mut RecorderRuntime) -> StateEvent {
     }
 }
 
-fn compute_readiness(state: &RuntimeState) -> Readiness {
+fn compute_readiness(state: &RuntimeState, shortcut_ready: bool) -> Readiness {
     let mut checks = Vec::new();
     let mut issues = Vec::new();
 
@@ -703,7 +728,7 @@ fn compute_readiness(state: &RuntimeState) -> Readiness {
             AggregateStatus::Blocked
         },
         recording_ready,
-        shortcut_ready: false,
+        shortcut_ready,
         checks,
         issues,
     }

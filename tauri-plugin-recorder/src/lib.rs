@@ -58,6 +58,11 @@ pub fn init<R: Runtime>() -> TauriPlugin<R> {
       #[cfg(desktop)]
       let recorder = desktop::init(app, api)?;
       app.manage(recorder);
+
+      // Register NSPanel state manager required by overlay_runtime on macOS.
+      #[cfg(target_os = "macos")]
+      app.manage(tauri_nspanel::WebviewPanelManager::default());
+
       Ok(())
     })
     .build()
