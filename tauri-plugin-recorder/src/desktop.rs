@@ -337,45 +337,41 @@ impl<R: Runtime> Recorder<R> {
     ) -> crate::Result<SetHotkeyBindingsResponse> {
         let mut runtime = self.runtime.lock().expect("runtime mutex poisoned");
 
-        let toggle = if let Some(toggle_str) = &bindings.toggle {
+        if let Some(toggle_str) = &bindings.toggle {
             let normalized = crate::shortcut::normalize_toggle_shortcut(toggle_str)
                 .map_err(|e| crate::Error::new(e.code.as_str(), e.message, false))?;
-            Some(normalized)
-        } else {
-            runtime.toggle_shortcut.clone()
-        };
 
-        if let Some(toggle_str) = toggle.as_ref() {
-            runtime.toggle_shortcut = Some(toggle_str.clone());
-        }
+            // Save old state for atomic rollback if init fails
+            let old_manager = runtime.shortcut_manager.take();
+            let old_toggle = runtime.toggle_shortcut.clone();
 
-        if recorder_config.output_dir.is_some() {
-            runtime.hotkey_recorder_config.output_dir = recorder_config.output_dir;
-        }
-        if recorder_config.file_name_prefix.is_some() {
-            runtime.hotkey_recorder_config.file_name_prefix = recorder_config.file_name_prefix;
-        }
-
-        drop(runtime.shortcut_manager.take());
-        let mut err_response = None;
-
-        if let Some(toggle_str) = &runtime.toggle_shortcut {
             match crate::shortcut::initialize_shortcuts_with_timeout(
                 self.app.clone(),
                 1000,
-                toggle_str,
+                &normalized,
                 shortcut_event_handler::<R>,
             ) {
                 Ok(manager) => {
                     runtime.shortcut_manager = Some(manager);
+                    runtime.toggle_shortcut = Some(normalized);
                 }
                 Err(e) => {
+                    // Rollback on failure
+                    runtime.shortcut_manager = old_manager;
+                    runtime.toggle_shortcut = old_toggle;
                     let plugin_err = crate::Error::new(e.code.as_str(), e.message, false);
-                    runtime.shortcut_manager = None;
                     self.emit_error_event_from_error(&plugin_err);
-                    err_response = Some(plugin_err);
+                    return Err(plugin_err);
                 }
             }
+        }
+
+        // Apply config updates only after successful (or skipped) hotkey update
+        if let Some(dir) = recorder_config.output_dir {
+            runtime.hotkey_recorder_config.output_dir = Some(dir);
+        }
+        if let Some(prefix) = recorder_config.file_name_prefix {
+            runtime.hotkey_recorder_config.file_name_prefix = Some(prefix);
         }
 
         runtime.refresh_readiness();
@@ -384,10 +380,6 @@ impl<R: Runtime> Recorder<R> {
         drop(runtime);
 
         self.emit_state_event(&state_event);
-
-        if let Some(err) = err_response {
-            return Err(err);
-        }
 
         Ok(SetHotkeyBindingsResponse {
             contract_version: CONTRACT_VERSION.to_string(),
