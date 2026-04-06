@@ -62,7 +62,7 @@ impl RecorderRuntime {
     fn new() -> Self {
         let state = RuntimeState {
             phase: Phase::Idle,
-            mic_permission: PermissionState::Granted,
+            mic_permission: get_mac_mic_permission(),
             active_toggle_shortcut: None,
         };
 
@@ -859,4 +859,20 @@ mod tests {
         assert!(path.ends_with(".wav"));
         assert!(path.contains("recording_"));
     }
+}
+
+#[cfg(target_os = "macos")]
+fn get_mac_mic_permission() -> crate::models::PermissionState {
+    use objc2_av_foundation::{AVAuthorizationStatus, AVCaptureDevice, AVMediaTypeAudio};
+    let status = unsafe { AVCaptureDevice::authorizationStatusForMediaType(AVMediaTypeAudio.unwrap()) };
+    match status {
+        AVAuthorizationStatus::Authorized => crate::models::PermissionState::Granted,
+        AVAuthorizationStatus::Denied | AVAuthorizationStatus::Restricted => crate::models::PermissionState::Denied,
+        _ => crate::models::PermissionState::Unknown,
+    }
+}
+
+#[cfg(not(target_os = "macos"))]
+fn get_mac_mic_permission() -> crate::models::PermissionState {
+    crate::models::PermissionState::Unknown
 }
