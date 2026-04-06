@@ -601,15 +601,17 @@ impl<R: Runtime> Recorder<R> {
             runtime.overlay_mode.clone()
         };
 
-        // Plugin owns show/hide for both Default and Consumer; only Disabled skips.
         match &overlay_mode {
             OverlayMode::Disabled => {}
+
+            // Default mode: plugin fully controls show/hide.
             OverlayMode::Default => {
                 sync_overlay_shell(&self.app, map_overlay_phase(&state.phase), DEFAULT_OVERLAY_URL);
             }
-            OverlayMode::Consumer { consumer_url } => {
-                sync_overlay_shell(&self.app, map_overlay_phase(&state.phase), consumer_url);
-            }
+
+            // Consumer mode: consumer component fully controls show/hide.
+            // Plugin only emits state events; no window management.
+            OverlayMode::Consumer { .. } => {}
         }
     }
 }
