@@ -84,6 +84,7 @@ impl RecorderRuntime {
             hotkey_recorder_config: RecorderConfig {
                 output_dir: None,
                 file_name_prefix: None,
+                hide_overlay_on_recording_stop: None,
             },
             #[cfg(target_os = "macos")]
             shortcut_manager: None,
@@ -305,8 +306,13 @@ impl<R: Runtime> Recorder<R> {
             (result, complete_event, state_event)
         };
 
+        let hide_overlay = {
+            let runtime = self.runtime.lock().expect("runtime mutex poisoned");
+            runtime.hotkey_recorder_config.hide_overlay_on_recording_stop.unwrap_or(true)
+        };
+
         self.emit_complete_event(&complete_event);
-        self.emit_state_event(&state_event);
+        self.emit_state_event_with_sync(&state_event, hide_overlay);
 
         Ok(StopRecordingResponse {
             contract_version: CONTRACT_VERSION.to_string(),
@@ -372,6 +378,9 @@ impl<R: Runtime> Recorder<R> {
         }
         if let Some(prefix) = recorder_config.file_name_prefix {
             runtime.hotkey_recorder_config.file_name_prefix = Some(prefix);
+        }
+        if let Some(hide) = recorder_config.hide_overlay_on_recording_stop {
+            runtime.hotkey_recorder_config.hide_overlay_on_recording_stop = Some(hide);
         }
 
         runtime.refresh_readiness();
@@ -561,12 +570,23 @@ impl<R: Runtime> Recorder<R> {
     }
 
     fn emit_state_event(&self, event: &StateEvent) {
+        self.emit_state_event_with_sync(event, true);
+    }
+
+    fn emit_state_event_with_sync(&self, event: &StateEvent, sync: bool) {
         let _ = self.app.emit(STATE_CHANNEL, event);
-        self.sync_overlay_runtime_for_state(&event.state);
+        if sync {
+            self.sync_overlay_runtime_for_state(&event.state);
+        }
     }
 
     fn emit_complete_event(&self, event: &CompleteEvent) {
         let _ = self.app.emit(COMPLETE_CHANNEL, event);
+    }
+
+    pub fn hide_overlay(&self) -> crate::Result<()> {
+        sync_overlay_shell(&self.app, OverlayRuntimePhase::Idle, DEFAULT_OVERLAY_URL);
+        Ok(())
     }
 
     fn emit_error_event_from_error(&self, err: &crate::Error) {

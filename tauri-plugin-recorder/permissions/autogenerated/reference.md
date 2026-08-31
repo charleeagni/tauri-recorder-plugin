@@ -13,6 +13,7 @@ Default permissions for the plugin
 - `allow-set-hotkey-bindings`
 - `allow-set-output-destination`
 - `allow-get-output-destination`
+- `allow-hide-overlay`
 
 ## Permission Table
 
@@ -123,6 +124,32 @@ Enables the get_runtime_state command without any pre-configured scope.
 <td>
 
 Denies the get_runtime_state command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`recorder:allow-hide-overlay`
+
+</td>
+<td>
+
+Enables the hide_overlay command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`recorder:deny-hide-overlay`
+
+</td>
+<td>
+
+Denies the hide_overlay command without any pre-configured scope.
 
 </td>
 </tr>

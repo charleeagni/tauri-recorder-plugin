@@ -84,3 +84,10 @@ pub(crate) async fn get_overlay_mode<R: Runtime>(
 ) -> Result<OverlayModeResponse> {
     app.recorder().get_overlay_mode()
 }
+
+#[command]
+pub(crate) async fn hide_overlay<R: Runtime>(
+    app: AppHandle<R>,
+) -> Result<()> {
+    app.recorder().hide_overlay()
+}

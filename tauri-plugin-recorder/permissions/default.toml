@@ -9,5 +9,6 @@ permissions = [
     "allow-capture-hotkey",
     "allow-set-hotkey-bindings",
     "allow-set-output-destination",
-    "allow-get-output-destination"
+    "allow-get-output-destination",
+    "allow-hide-overlay"
 ]

@@ -43,6 +43,7 @@ pub enum DestinationPolicy {
 pub struct RecorderConfig {
     pub output_dir: Option<String>,
     pub file_name_prefix: Option<String>,
+    pub hide_overlay_on_recording_stop: Option<bool>,
 }
 
 #[derive(Debug, Clone, Deserialize, Serialize)]

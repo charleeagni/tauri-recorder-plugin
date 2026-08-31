@@ -51,6 +51,7 @@ pub fn init<R: Runtime>() -> TauriPlugin<R> {
         commands::get_output_destination,
         commands::set_overlay_mode,
         commands::get_overlay_mode,
+        commands::hide_overlay,
     ])
     .setup(|app, api| {
       #[cfg(mobile)]

@@ -287,3 +287,7 @@ export async function subscribeOverlayState(
     onState(event.payload.state, event.payload.readiness);
   });
 }
+
+export async function hideOverlay(): Promise<void> {
+  await invoke('plugin:recorder|hide_overlay')
+}
